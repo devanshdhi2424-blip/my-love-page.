@@ -1,0 +1,292 @@
+ <!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Karaoke background music + synced lyrics</title>
+  <style>
+    :root{--bg:#0b1020;--glass: rgba(255,255,255,0.06);--accent: #ff6b81}
+    html,body{height:100%;margin:0;font-family:Inter,Segoe UI,Roboto,system-ui,Helvetica,Arial}
+    body{
+      background: #ffb6d9;
+      color: #e8eefc;display:flex;align-items:center;justify-content:center;
+    }
+    .container{width:min(980px,96vw);height:min(700px,86vh);border-radius:18px;padding:20px;box-sizing:border-box;position:relative;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,0.6)}
+
+    /* blurred background image (optional) */
+    .bg-image{position:absolute;inset:0;background-image:linear-gradient(180deg,rgba(0,0,0,0.18),rgba(0,0,0,0.5));filter:blur(6px) saturate(1.05);opacity:0.9;background-size:cover;background-position:center;z-index:0}
+
+    .panel{position:relative;z-index:3;display:grid;grid-template-columns:1fr 360px;gap:18px;height:100%}
+
+    /* lyrics area */
+    .lyrics-wrap{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:12px;padding:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:inset 0 -10px 40px rgba(0,0,0,0.4)}
+    .lyrics{width:100%;max-height:78%;overflow:hidden;position:relative}
+    .lines{display:flex;flex-direction:column;gap:10px;padding:6px 10px;transition:transform 0.25s ease}
+    .line{font-size:clamp(18px,2.6vh,28px);opacity:0.28;text-align:center;transform-origin:center;transition:all 0.18s ease}
+    .line.current{color:var(--accent);opacity:1;font-weight:700;transform:scale(1.05)}
+    .line.upcoming{opacity:0.45}
+
+    .title{font-size:14px;opacity:0.75;margin-bottom:10px}
+
+    /* right controls */
+    .controls{background:var(--glass);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;align-items:stretch;justify-content:flex-start}
+    .controls h3{margin:0;font-size:15px}
+    .audio-controls{display:flex;gap:8px}
+    button{appearance:none;border:0;padding:10px 14px;border-radius:10px;cursor:pointer;background:#0f1724;color:#fff}
+    .big{padding:12px 18px;font-weight:700}
+    .file{display:flex;flex-direction:column;gap:8px}
+    label.small{font-size:12px;opacity:0.8}
+    input[type=url], input[type=file], select{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit}
+    .timestamp{font-size:13px;opacity:0.75}
+    .speed{display:flex;align-items:center;gap:6px}
+    footer{position:absolute;left:18px;bottom:18px;font-size:12px;opacity:0.65}
+
+    /* responsive */
+    @media (max-width:880px){.panel{grid-template-columns:1fr}.controls{order:2;width:100%}.lyrics-wrap{order:1}}
+
+  .hearts-container{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+.heartfall{position:fixed;top:-10vh;animation:heartFall linear forwards}
+@keyframes heartFall{0%{transform:translateY(-10vh) rotate(0deg);opacity:1}100%{transform:translateY(110vh) rotate(360deg);opacity:0}}
+</style>
+</head>
+<body>
+  <div class="container">
+    <div class="bg-image" id="bgImage"></div>
+
+    <div class="panel">
+      <div class="lyrics-wrap">
+        <div class="title">Now playing: <span id="songTitle">No song loaded</span></div>
+        <div class="lyrics" id="lyricsWindow" aria-live="polite">
+          <div class="lines" id="lines"></div>
+        </div>
+
+        <div style="margin-top:16px;display:flex;gap:12px;align-items:center;">
+          <button id="playBtn" class="big">Play</button>
+          <button id="pauseBtn">Pause</button>
+          <div class="timestamp" id="timeDisplay">00:00 / 00:00</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <h3>Audio source</h3>
+        <div class="file">
+          <label class="small">Paste an MP3 URL (CORS-enabled):</label>
+          <input id="audioUrl" type="url" placeholder="https://example.com/song.mp3">
+          <button id="loadUrl">Load URL</button>
+
+          <label class="small">Or upload a file from your device:</label>
+          <input id="audioFile" type="file" accept="audio/*">
+        </div>
+
+        <hr style="opacity:0.06;border:none;border-top:1px solid rgba(255,255,255,0.04)">
+        <div>
+          <h3>Playback & sync</h3>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <label class="small">Playback speed</label>
+            <div class="speed">
+              <input id="speed" type="range" min="0.5" max="1.8" step="0.1" value="1">
+              <div id="speedVal">1.0x</div>
+            </div>
+
+            <label class="small">Auto-scroll</label>
+            <select id="autoscroll"><option value="true">Enabled</option><option value="false">Disabled</option></select>
+
+            <label class="small">Background image URL (optional)</label>
+            <input id="bgUrl" type="url" placeholder="https://...jpg/png"/>
+            <button id="setBg">Set background</button>
+          </div>
+        </div>
+
+        <hr style="opacity:0.06;border:none;border-top:1px solid rgba(255,255,255,0.04)">
+        <div>
+          <h3>Lyrics editor</h3>
+          <p style="font-size:13px;opacity:0.85;margin:6px 0">You can edit the sample lyrics below. Use the "Load Lyrics" button to paste LRC-style timestamps or the small editor to change lines.</p>
+          <textarea id="lyricsInput" style="height:120px;background:transparent;border:1px solid rgba(255,255,255,0.04);padding:8px;border-radius:8px;color:inherit">[00:00.00]Instrumental Intro
+[00:10.00]This is the first line of the song
+[00:18.00]Here's the second line that follows
+[00:27.00]Chorus: we sing together now
+[00:36.00]And let the music carry on
+[00:45.00]Bridge — soft and low
+[00:53.00]Back to chorus, lift it up
+[01:02.00]Final line to finish strong</textarea>
+          <button id="loadLyrics">Load Lyrics</button>
+        </div>
+      </div>
+    </div>
+
+    <footer>Tip: Mobile browsers often require a tap to start audio. Use the Play button if autoplay doesn't work.</footer>
+
+    <!-- hidden audio element -->
+    <audio id="audio" crossorigin="anonymous" src="data:audio/mp3;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4LjI5LjEwMAAAAAAAAAAAAAAA//uwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"+""+""></audio>
+  </div>
+
+  <script>
+    // ---------- helper functions ----------
+    const audio = document.getElementById('audio');
+    const playBtn = document.getElementById('playBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const timeDisplay = document.getElementById('timeDisplay');
+    const linesEl = document.getElementById('lines');
+    const lyricsWindow = document.getElementById('lyricsWindow');
+    const speed = document.getElementById('speed');
+    const speedVal = document.getElementById('speedVal');
+    const autoscroll = document.getElementById('autoscroll');
+    const songTitle = document.getElementById('songTitle');
+    const bgImage = document.getElementById('bgImage');
+
+    let synced = []; // {time: seconds, text: string}
+    let currentIndex = -1;
+
+    // format seconds
+    function fmt(s){
+      if (!isFinite(s)) return '00:00';
+      const m = Math.floor(s/60).toString().padStart(2,'0');
+      const sec = Math.floor(s%60).toString().padStart(2,'0');
+      return `${m}:${sec}`;
+    }
+
+    function renderLines(){
+      linesEl.innerHTML = '';
+      for (let i=0;i<synced.length;i++){
+        const div = document.createElement('div');
+        div.className = 'line';
+        div.dataset.idx = i;
+        div.textContent = synced[i].text;
+        linesEl.appendChild(div);
+      }
+    }
+
+    function highlight(index){
+      if (index === currentIndex) return;
+      const prev = linesEl.querySelector('.line.current');
+      if (prev) prev.classList.remove('current');
+      const next = linesEl.querySelector(`.line[data-idx='${index}']`);
+      if (next) next.classList.add('current');
+      currentIndex = index;
+
+      // autoscroll: center the current line
+      if (autoscroll.value === 'true' && next){
+        const win = lyricsWindow;
+        const winH = win.clientHeight;
+        const rect = next.getBoundingClientRect();
+        const winRect = win.getBoundingClientRect();
+        const offset = (rect.top - winRect.top) - (winH/2 - rect.height/2);
+        linesEl.style.transform = `translateY(${-offset}px)`;
+      }
+    }
+
+    function updateTime(){
+      const cur = audio.currentTime;
+      const dur = audio.duration || 0;
+      timeDisplay.textContent = `${fmt(cur)} / ${fmt(dur)}`;
+
+      // find current lyric
+      if (synced.length){
+        let idx = 0;
+        while (idx < synced.length -1 && cur >= synced[idx+1].time) idx++;
+        // if current time is before first line, set to -1
+        if (cur < synced[0].time) idx = -1;
+        highlight(idx);
+      }
+    }
+
+    // sync loop
+    let rafId;
+    function tick(){
+      updateTime();
+      rafId = requestAnimationFrame(tick);
+    }
+
+    // ---------- UI wiring ----------
+    playBtn.addEventListener('click', async ()=>{
+      try{ await audio.play(); playBtn.disabled = true; }catch(e){ console.warn(e); }
+      if (!rafId) tick();
+    });
+    pauseBtn.addEventListener('click', ()=>{ audio.pause(); playBtn.disabled = false; if (rafId) cancelAnimationFrame(rafId); rafId = null; });
+
+    speed.addEventListener('input', ()=>{ audio.playbackRate = parseFloat(speed.value); speedVal.textContent = speed.value + 'x'; });
+
+    document.getElementById('loadUrl').addEventListener('click', ()=>{
+      const url = document.getElementById('audioUrl').value.trim();
+      if (!url) return alert('Enter an mp3 URL');
+      audio.src = url; songTitle.textContent = url.split('/').pop();
+      audio.load();
+    });
+
+    document.getElementById('audioFile').addEventListener('change', (e)=>{
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const url = URL.createObjectURL(f);
+      audio.src = url; songTitle.textContent = f.name;
+      audio.load();
+    });
+
+    document.getElementById('setBg').addEventListener('click', ()=>{ const u = document.getElementById('bgUrl').value.trim(); if (u) bgImage.style.backgroundImage = `url(${u})`; });
+
+    // lyrics loader: accepts simple LRC timestamps like [mm:ss.xx]Line text
+    document.getElementById('loadLyrics').addEventListener('click', ()=>{
+      const raw = document.getElementById('lyricsInput').value.split('\n').map(l=>l.trim()).filter(Boolean);
+      const parsed = [];
+      const re = /\[(\d{1,2}):(\d{2}(?:\.\d{1,2})?)\](.*)/;
+      for (const line of raw){
+        const m = line.match(re);
+        if (m){
+          const mm = parseInt(m[1],10);
+          const ss = parseFloat(m[2]);
+          const time = mm*60 + ss;
+          const text = m[3].trim() || '...';
+          parsed.push({time,text});
+        } else {
+          // lines without timestamps will be appended at the end with incremental times
+          parsed.push({time:Infinity,text:line});
+        }
+      }
+      // sort and fill in Infinity times
+      parsed.sort((a,b)=>a.time - b.time);
+      let last = (parsed[0] && isFinite(parsed[0].time)) ? parsed[0].time : 0;
+      for (const p of parsed){
+        if (!isFinite(p.time)) { last += 6; p.time = last; }
+        last = p.time;
+      }
+      synced = parsed;
+      renderLines();
+      // reset transform
+      linesEl.style.transform = '';
+      currentIndex = -1;
+    });
+
+    // update highlight while audio plays
+    audio.addEventListener('play', ()=>{ if (!rafId) tick(); playBtn.disabled = true; });
+    audio.addEventListener('pause', ()=>{ if (rafId) cancelAnimationFrame(rafId); rafId = null; playBtn.disabled = false; });
+    audio.addEventListener('loadedmetadata', ()=>{ timeDisplay.textContent = `00:00 / ${fmt(audio.duration)}`; });
+
+    // keyboard shortcuts
+    window.addEventListener('keydown', (e)=>{
+      if (e.code === 'Space') { e.preventDefault(); if (audio.paused) audio.play(); else audio.pause(); }
+      if (e.key === ',' ) audio.currentTime = Math.max(0, audio.currentTime - 5);
+      if (e.key === '.') audio.currentTime = Math.min((audio.duration||0), audio.currentTime + 5);
+    });
+
+    // sample: auto-load example lyrics on first open
+    document.getElementById('loadLyrics').click();
+
+    // helpful note: many browsers block autoplay with sound — user interaction (Play button) is recommended
+  </script>
+  <div class="hearts-container"></div>
+  <script>
+    // falling hearts
+    const heartsContainer = document.querySelector('.hearts-container');
+    function spawnHeart(){
+      const h = document.createElement('div');
+      h.className = 'heartfall';
+      h.style.left = Math.random()*100 + 'vw';
+      h.style.fontSize = (20+Math.random()*20)+ 'px';
+      h.style.animationDuration = (4+Math.random()*4)+'s';
+      h.textContent = '💖';
+      heartsContainer.appendChild(h);
+      setTimeout(()=>h.remove(),8000);
+    }
+    setInterval(spawnHeart, 500);
+  </script>
+</body>
+</html>
